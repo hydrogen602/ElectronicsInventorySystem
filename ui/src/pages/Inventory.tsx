@@ -8,6 +8,7 @@ import CLIENT from "../client";
 import OneRow from "./inventory_components/OneRow";
 import { MapSelf, useEnvironment } from "./inventory_components/utils";
 import { ErrorReporting } from "..";
+import BarcodeScanner from "./inventory_components/BarcodeScanner";
 
 function useAllItems(): [ExistingInventoryItem[], () => void, (id: string, f: MapSelf<ExistingInventoryItem>) => void] {
   const [data, setData] = useState([] as ExistingInventoryItem[]);
@@ -54,6 +55,7 @@ function Inventory() {
   const [items, refreshItems, updateItem] = useAllItems();
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [barcodeScanner, setBarcodeScanner] = useState(false);
 
   const filteredItems = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -75,6 +77,12 @@ function Inventory() {
     <div>
       <Header />
 
+      <BarcodeScanner
+        open={barcodeScanner}
+        onClose={() => setBarcodeScanner(false)}
+        onItemAdded={refreshItems}
+      />
+
       <div style={{
         margin: "3rem",
         display: "flex",
@@ -91,6 +99,7 @@ function Inventory() {
           }}>
             <Typography level='title-lg'>Inventory</Typography>
             <Stack direction='row' gap='1em'>
+              <Button onClick={() => setBarcodeScanner(true)}>Scan Barcode</Button>
               <Button onClick={() => CLIENT.updateAllItemsDetailsApiItemsUpdateDetailsPost()}>Resync Details</Button>
               <Input
                 sx={{
