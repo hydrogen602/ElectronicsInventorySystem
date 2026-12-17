@@ -126,3 +126,26 @@ def test_set_quantity(test_client: TestClient):
         "/api/item/123456789012345678901234/quantity?quantity=50"
     )
     assert response.status_code == 200
+
+
+def test_set_digikey_oauth_token(test_client: TestClient):
+    from electronic_inv_sys.infrastructure.digikey_api import DigiKeyAPIImpl
+    from electronic_inv_sys.services import ServicesProviderSingleton
+
+    body = {
+        "access_token": "acc",
+        "token_type": "Bearer",
+        "expires_in": 1799,
+        "refresh_token": "ref",
+        "refresh_token_expires_in": 7776000,
+    }
+    response = test_client.put("/api/digikey/oauth", json=body)
+    assert response.status_code == 200, response.text
+    assert set(response.json()) == {"expires_at", "refresh_token_expires_at"}
+
+    stored = ServicesProviderSingleton.services().metadata[DigiKeyAPIImpl.DIGIKEY_OAUTH_KEY]
+    assert isinstance(stored, dict)
+    assert stored["access_token"] == "acc" and stored["refresh_token"] == "ref"
+
+    response = test_client.put("/api/digikey/oauth", json={**body, "expires_in": 0})
+    assert response.status_code == 400

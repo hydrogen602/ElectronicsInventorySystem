@@ -46,26 +46,23 @@ class MongoMetadataRepo(MetadataRepository):
 
     def __setitem__(self, key: str, value: JSONValue) -> None:
         """
-        Update the value of an item in the database.
-        The key must already exist in the database.
+        Set the value of an item in the database, creating it if it doesn't exist.
 
         Args:
             key (str): The key of the item.
             value (Any): The value to be set.
         Raises:
             TypeError: If the key is not a string.
-            KeyError: If the key is not already present.
         """
 
         if not isinstance(key, str):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError("Key must be a string")
 
-        result = self.__collection.update_one(
+        self.__collection.update_one(
             {"key": key},
             {"$set": {"value": value}},
+            upsert=True,
         )
-        if result.matched_count == 0:
-            raise KeyError(f"No key found for update with key {key}")
 
     def __delitem__(self, key: str) -> None:
         """

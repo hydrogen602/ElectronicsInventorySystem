@@ -1,10 +1,12 @@
 # pyright: reportUnusedFunction=false
 
+import time
 from typing import Annotated, Any, cast
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
 from fastapi.responses import StreamingResponse
 from loguru import logger
+from pydantic import BaseModel
 import io
 import csv
 
@@ -14,6 +16,8 @@ from electronic_inv_sys.web_api.api_models import (
     AddItemByBarcodeRequest,
     AddManyItemsByBarcodeRequest,
 )
+from electronic_inv_sys.contracts.digikey_models import OAuthTokenRefresh
+from electronic_inv_sys.infrastructure.digikey_api import DigiKeyAPIImpl, DigiKeyOAuth
 from electronic_inv_sys.contracts.digikey_models.barcoding import (
     PackListBarcodeResponse,
 )
@@ -53,6 +57,45 @@ def get_env(
     services: Annotated[Services, Depends(ServicesProviderSingleton.services)],
 ) -> Environment:
     return services.config.environment
+
+
+class DigiKeyOAuthStatus(BaseModel):
+    expires_at: int
+    refresh_token_expires_at: int
+
+
+@router.put("/digikey/oauth")
+def set_digikey_oauth_token(
+    token: OAuthTokenRefresh,
+    services: Annotated[Services, Depends(ServicesProviderSingleton.services)],
+) -> DigiKeyOAuthStatus:
+    """
+    Replace the stored DigiKey OAuth token (for this service's environment).
+
+    The body is the JSON returned by DigiKey's token endpoint
+    (POST https://api.digikey.com/v1/oauth2/token with grant_type=authorization_code).
+    Expiry times are computed from now, so send it right after getting it.
+    """
+    now = int(time.time())
+    if token.expires_in <= 0 or token.refresh_token_expires_in <= 0:
+        raise HTTPException(status_code=400, detail="Token is already expired")
+
+    oauth = DigiKeyOAuth(
+        access_token=token.access_token,
+        token_type=token.token_type,
+        expires_at=now + token.expires_in,
+        refresh_token=token.refresh_token,
+        refresh_token_expires_at=now + token.refresh_token_expires_in,
+    )
+    services.metadata[DigiKeyAPIImpl.DIGIKEY_OAUTH_KEY] = oauth.model_dump()
+    logger.info(
+        "Stored new DigiKey OAuth token, refresh token expires {}",
+        time.ctime(oauth.refresh_token_expires_at),
+    )
+    return DigiKeyOAuthStatus(
+        expires_at=oauth.expires_at,
+        refresh_token_expires_at=oauth.refresh_token_expires_at,
+    )
 
 
 @router.get("/slot/{slot_id}")
