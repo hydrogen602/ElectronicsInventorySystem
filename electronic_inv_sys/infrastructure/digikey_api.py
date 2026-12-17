@@ -69,12 +69,12 @@ class DigiKeyAPIImpl(DigiKeyAPI):
         if not barcode1d.isdigit():
             raise ValueError(f"Barcode must be all digits, but got {barcode1d}")
 
-        path = f"Barcoding/v3/ProductBarcodes/{quote(barcode1d)}"
+        path = f"Barcoding/v3/ProductBarcodes/{quote(barcode1d, safe='')}"
         return await self.__generic_getter(path, ProductBarcodeResponse)
 
     async def get_item_by_2d_barcode(self, barcode2d: str) -> Product2DBarcodeResponse:
         barcode2d = barcode2d.replace("\u001e", "\u241e").replace("\u001d", "\u241d")
-        path = f"Barcoding/v3/Product2DBarcodes/{quote(barcode2d)}"
+        path = f"Barcoding/v3/Product2DBarcodes/{quote(barcode2d, safe='')}"
         return await self.__generic_getter(path, Product2DBarcodeResponse)
 
     async def get_pack_list_by_1d_barcode(
@@ -83,18 +83,18 @@ class DigiKeyAPIImpl(DigiKeyAPI):
         barcode1d = barcode1d.strip()
         if not barcode1d.isdigit():
             raise ValueError(f"Barcode must be all digits, but got {barcode1d}")
-        path = f"Barcoding/v3/PackListBarcodes/{quote(barcode1d)}"
+        path = f"Barcoding/v3/PackListBarcodes/{quote(barcode1d, safe='')}"
         return await self.__generic_getter(path, PackListBarcodeResponse)
 
     async def get_pack_list_by_2d_barcode(
         self, barcode2d: str
     ) -> PackListBarcodeResponse:
         barcode2d = barcode2d.replace("\u001e", "\u241e").replace("\u001d", "\u241d")
-        path = f"Barcoding/v3/PackList2DBarcodes/{quote(barcode2d)}"
+        path = f"Barcoding/v3/PackList2DBarcodes/{quote(barcode2d, safe='')}"
         return await self.__generic_getter(path, PackListBarcodeResponse)
 
     async def get_product_details(self, digikey_part_id: str) -> ProductDetails:
-        path = f"products/v4/search/{quote(digikey_part_id)}/productdetails"
+        path = f"products/v4/search/{quote(digikey_part_id, safe='')}/productdetails"
         return await self.__generic_getter(path, ProductDetails)
 
     async def get_pack_list_by_sales_order_id(

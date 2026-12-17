@@ -214,17 +214,30 @@ async def update_item_details(
 async def update_all_items_details(
     services: Annotated[Services, Depends(ServicesProviderSingleton.services)],
 ) -> None:
-    items = services.inventory.values()
+    items = list(services.inventory.values())
     logger.info(f"Updating product details for {len(items)} items")
+    failures: list[dict[str, str]] = []
     for item in items:
         try:
             await update_product_details(item, services.inventory, services.digikey_api)
         except Exception as e:
-            logger.error(f"Failed to update product details for item {item.id}: {e}")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to update product details for item {item.id}",
+            logger.opt(exception=e).error(
+                "Failed to update product details for item {item_id}: {e}",
+                item_id=item.id,
+                e=e,
             )
+            failures.append({"item_id": str(item.id), "error": str(e)})
+
+    if failures:
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "message": f"Failed to update product details for {len(failures)} of {len(items)} items",
+                "total": len(items),
+                "succeeded": len(items) - len(failures),
+                "failed": failures,
+            },
+        )
 
 
 @router.post("/item/{item_id}/comments")
