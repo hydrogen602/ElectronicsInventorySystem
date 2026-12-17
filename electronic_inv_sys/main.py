@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from electronic_inv_sys.infrastructure.digikey_api import AuthException
 from electronic_inv_sys.infrastructure.env_config import EnvConfig
+from electronic_inv_sys.mcp_server import create_mcp_server
 from electronic_inv_sys.services import (
     ServicesProviderSingleton,
     services_factory as services_factory,
@@ -18,10 +19,14 @@ from electronic_inv_sys.web_api import router as web_api_router
 
 ENV_CONFIG = EnvConfig()
 
+mcp_server = create_mcp_server(ENV_CONFIG)
+# must be created before the lifespan runs, as it initializes the session manager
+mcp_http_app = mcp_server.streamable_http_app()
+
 
 @asynccontextmanager
 async def service_lifespan(app: FastAPI):
-    async with services_factory(ENV_CONFIG) as s:
+    async with services_factory(ENV_CONFIG) as s, mcp_server.session_manager.run():
         s.config.log_set_vars()
         ServicesProviderSingleton(s)
         yield
@@ -96,6 +101,10 @@ def value_error_handler(request: Request, exc: ValueError) -> Any:
 
 
 app.include_router(web_api_router, prefix="/api")
+
+# MCP server (streamable HTTP) at /mcp - add its route directly rather than mounting,
+# so that /mcp works without a redirect to /mcp/
+app.router.routes.extend(mcp_http_app.routes)
 
 if os.environ.get("RUNNING_IN_DOCKER"):
     logger.info("Running in docker - so serving static files directly")

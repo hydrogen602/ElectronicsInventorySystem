@@ -29,6 +29,24 @@ oauth:
 
 # -----
 
+# deploy to the k3s Pi cluster; manifests + build/push logic live in the k8s_pi repo
+K8S_APPS_DIR ?= $(HOME)/Docs/Projects2/SystemsAndInfra/k8s_pi/apps
+
+# build arm64 image (runs prepare-build), push to the Pi registry, apply manifests + secret, wait for rollout
+deploy:
+	$(MAKE) -C $(K8S_APPS_DIR) inventory.image
+	$(MAKE) -C $(K8S_APPS_DIR) inventory.deploy
+
+deploy-status:
+	$(MAKE) -C $(K8S_APPS_DIR) inventory.status
+
+deploy-logs:
+	$(MAKE) -C $(K8S_APPS_DIR) inventory.logs
+
+.PHONY: deploy deploy-status deploy-logs
+
+# -----
+
 # use docker-compose.yml
 
 # build and deploy the rust container

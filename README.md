@@ -25,6 +25,16 @@ Features:
 make run-docker
 ```
 
+# MCP server
+
+The same server exposes an [MCP](https://modelcontextprotocol.io) endpoint at `/mcp` (streamable HTTP), so AI assistants can search the inventory, adjust quantities and slots, import parts by DigiKey barcode, and check BOM availability. For example, with Claude Code:
+
+```bash
+claude mcp add --transport http inventory http://localhost:8000/mcp
+```
+
+The endpoint is unauthenticated, like the rest of the API. Set `MCP_ALLOWED_HOSTS` (space-separated `Host` values, e.g. `localhost:* inv.example.com`) to turn on DNS rebinding protection.
+
 # TODO:
 
 - [ ] DB collection to log every import?
