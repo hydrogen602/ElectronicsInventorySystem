@@ -17,10 +17,19 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel
 
-from electronic_inv_sys.contracts.models import ExistingBom, ExistingInventoryItem
+from electronic_inv_sys.contracts.models import (
+    ExistingBom,
+    ExistingInventoryItem,
+    InventoryItemImport,
+    ProductOrderInfo,
+)
 from electronic_inv_sys.infrastructure.env_config import EnvConfig
 from electronic_inv_sys.logic.bom_matching import match_bom_entry_to_inventory
-from electronic_inv_sys.logic.importer import update_product_details
+from electronic_inv_sys.logic.importer import new_item_importer, update_product_details
+from electronic_inv_sys.logic.importer.merge import (
+    ManufacturerInfoMismatchError,
+    MergeResult,
+)
 from electronic_inv_sys.services import Services, ServicesProviderSingleton
 from electronic_inv_sys.web_api.common_commands import import_by_barcode
 
@@ -54,6 +63,12 @@ class ItemDetails(ItemSummary):
     datasheet_url: str | None
     product_warnings: list[str] | None
     order_count: int
+
+
+class ItemImportResult(ItemDetails):
+    import_result: str
+    """'new' (item created), 'merged' (quantity added to an existing item)
+    or 'duplicate_order' (this order was already recorded; quantity unchanged)."""
 
 
 class BomSummary(BaseModel):
@@ -317,6 +332,80 @@ def create_mcp_server(config: EnvConfig) -> FastMCP:
         for slot_id in slot_ids:
             s.inventory.add_to_slot(item.id, slot_id)
         return _details(s.inventory[item.id])
+
+    @mcp.tool()
+    async def import_item_by_part_number(
+        digikey_part_number: str,
+        quantity: int,
+        sales_order_id: int | None = None,
+        invoice_id: int | None = None,
+        country_of_origin: str | None = None,
+        description: str | None = None,
+        manufacturer_part_number: str | None = None,
+        manufacturer_name: str | None = None,
+        slots: list[str] | None = None,
+    ) -> ItemImportResult:
+        """
+        Import a part by DigiKey part number (e.g. a row from a DigiKey order CSV export),
+        without a barcode. Product details are fetched from the DigiKey API (best effort).
+        If the part already exists, the quantity is added and the order recorded; re-importing
+        the same order (same invoice, sales order, quantity) is detected as a duplicate and changes nothing.
+        Pass invoice_id (from the DigiKey invoice) when available: the server may require it
+        (strict order matching), and it lets a later barcode scan of the same bag be recognized.
+        Optionally assign it to slots (hex IDs).
+        """
+        dk_pn = digikey_part_number.strip()
+        if not dk_pn:
+            raise ValueError("digikey_part_number must not be empty")
+        if quantity <= 0:
+            raise ValueError("quantity must be positive")
+        if sales_order_id is not None and sales_order_id <= 0:
+            raise ValueError("sales_order_id must be positive")
+        if invoice_id is not None and invoice_id <= 0:
+            raise ValueError("invoice_id must be positive")
+        slot_ids = [_parse_slot(s) for s in slots or []]
+        description = (description or "").strip() or None
+
+        item = InventoryItemImport(
+            quantity=quantity,
+            item_description=description or dk_pn,
+            is_description_placeholder=description is None,
+            digikey_order=ProductOrderInfo(
+                product_description=description,
+                quantity=quantity,
+                sales_order_id=sales_order_id,
+                invoice_id=invoice_id,
+                country_of_origin=(country_of_origin or "").strip() or None,
+                lot_code=None,
+            ),
+            digikey_barcode_2d=None,
+            digikey_barcode_1d=None,
+            digikey_part_number=dk_pn,
+            manufacturer_part_number=(manufacturer_part_number or "").strip() or None,
+            manufacturer_name=(manufacturer_name or "").strip() or None,
+            product_details=None,
+        )
+
+        s = _services()
+        try:
+            obj_id, merge_result = await new_item_importer(
+                item, s.inventory, s.digikey_api, s.config
+            )
+        except ManufacturerInfoMismatchError as e:
+            raise ValueError(f"Manufacturer info mismatch: {e}")
+
+        for slot_id in slot_ids:
+            s.inventory.add_to_slot(obj_id, slot_id)
+
+        result = {
+            MergeResult.NewItemWithoutDigikeyNumber: "new",
+            MergeResult.NewItemWithDigikeyNumber: "new",
+            MergeResult.NewItemMergedIntoExistingStock: "merged",
+            MergeResult.DuplicateOrder: "duplicate_order",
+        }[merge_result]
+        return ItemImportResult(
+            **_details(s.inventory[obj_id]).model_dump(), import_result=result
+        )
 
     @mcp.tool()
     async def refresh_item_details(item_id: str) -> ItemDetails:

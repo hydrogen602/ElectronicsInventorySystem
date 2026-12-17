@@ -138,3 +138,41 @@ def test_bom_tools(client: TestClient):
         "structuredContent"
     ]
     assert avail["short"] == 1
+
+
+def test_import_item_by_part_number(client: TestClient):
+    args = dict(
+        digikey_part_number="RMCF1206FT10K0CT-ND",
+        quantity=100,
+        sales_order_id=78272590,
+        invoice_id=93089831,
+        country_of_origin="TAIWAN",
+        description="RES 10K OHM 1% 1/4W 1206",
+        manufacturer_part_number="RMCF1206FT10K0",
+        manufacturer_name="Stackpole Electronics Inc",
+        slots=["2b"],
+    )
+    r = call_tool(client, "import_item_by_part_number", **args)
+    assert not r["isError"], r
+    item = r["structuredContent"]
+    assert item["import_result"] == "new"
+    assert item["available_quantity"] == 100
+    assert item["description"] == "RES 10K OHM 1% 1/4W 1206"
+    assert item["slots"] == ["2B"]
+
+    # same order again: recognized as duplicate, quantity unchanged
+    r = call_tool(client, "import_item_by_part_number", **args)
+    assert r["structuredContent"]["import_result"] == "duplicate_order"
+    assert r["structuredContent"]["available_quantity"] == 100
+
+    # a different order of the same part adds to the quantity
+    r = call_tool(
+        client, "import_item_by_part_number", **{**args, "sales_order_id": 1, "invoice_id": 2, "quantity": 5}
+    )
+    assert r["structuredContent"]["import_result"] == "merged"
+    assert r["structuredContent"]["available_quantity"] == 105
+
+    r = call_tool(
+        client, "import_item_by_part_number", **{**args, "manufacturer_name": "Yageo"}
+    )
+    assert r["isError"]
